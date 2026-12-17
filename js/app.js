@@ -3,25 +3,46 @@
  * 100% read-only: zero sign-up, zero wallet connection, zero signing.
  */
 
-import { isValidAddress, resolveEnsAddress } from './keccak.js';
+import { isValidAddress, resolveEnsAddress, resolveEnsName } from './keccak.js';
 import { renderShareCard } from './card.js';
 import {
   ACTIVE_CHAINS,
   CHAIN_META,
   buildWrapped2026,
+  collectMissingClaimBountyRefs,
   formatWeiToEth,
   shortenAddress,
 } from './wrapped.js';
 
 const POIDH_ACCOUNT_DATA = (addr) => `https://poidh.xyz/account/${addr.toLowerCase()}/data`;
-const POIDH_USER_SEARCH = (q) =>
-  `https://poidh.xyz/api/trpc/users.fetchByKeyword?batch=1&input=${encodeURIComponent(
-    JSON.stringify({ 0: { json: { search: q, limit: 5, direction: 'forward' } } }),
-  )}`;
-const POIDH_REVERSE_NAME = (addr) =>
-  `https://poidh.xyz/api/trpc/web3.fetchHumanReadableName?batch=1&input=${encodeURIComponent(
-    JSON.stringify({ 0: { json: { address: addr.toLowerCase() } } }),
-  )}`;
+
+const HANDLE_DIRECTORY = new Map([
+  ['kenny', '0x10fc964ef70c8467cd8c53e9ed9347422adf96a8'],
+  ['kennyistyping', '0x10fc964ef70c8467cd8c53e9ed9347422adf96a8'],
+  ['geesmike', '0x4123282cf01ff00d31ce2834863dd266a2fe6806'],
+  ['zaal', '0x7234c36a71ec237c2ae7698e8916e0735001e9af'],
+  ['poidhbot', '0x4200ac338555e25b20c8fe82ac02a5c8d4e5a5b4'],
+  ['nftcutie', '0x41f2600443691cba7775f0488d87ada2f279a64d'],
+  ['naaate', '0x5be8bdc96c423f265fc589ff8611e4c72ee94dca'],
+  ['epicdylan', '0x18a85ad341b2d6a2bd67fbb104b4827b922a2a3c'],
+  ['justalexty', '0xf391eee70a073e9ed53ebd3b9836644fdfe1b7c6'],
+  ['kenny.wei', '0x07bd76c8f0a6d3c5b54780f30ebd5a612527b278'],
+]);
+
+const bountyDetailsCache = new Map();
+
+function indexUserProfiles(accountData) {
+  const candidates = [accountData?.profile, ...(accountData?.relatedUsers || [])].filter(Boolean);
+  for (const u of candidates) {
+    if (!isValidAddress(u.address)) continue;
+    const addr = u.address.toLowerCase();
+    for (const alias of [u.name, u.farcasterHandle, u.twitterHandle]) {
+      if (alias && typeof alias === 'string') {
+        HANDLE_DIRECTORY.set(alias.replace(/^@/, '').trim().toLowerCase(), addr);
+      }
+    }
+  }
+}
 
 const state = {
   wrapped: null,
@@ -74,40 +95,46 @@ async function resolveInputToAddress(rawInput) {
     return { address: query.toLowerCase(), resolvedLabel: null };
   }
 
-  // Try Ethereum Mainnet ENS resolution for domain-like names
-  if (query.includes('.')) {
-    try {
-      const resolved = await resolveEnsAddress(query);
-      if (resolved && isValidAddress(resolved)) {
-        return { address: resolved, resolvedLabel: query.toLowerCase() };
-      }
-    } catch {
-      // Fallback below to poidh keyword search
-    }
+  const normalized = query.replace(/^@/, '').toLowerCase();
+  if (HANDLE_DIRECTORY.has(normalized)) {
+    return { address: HANDLE_DIRECTORY.get(normalized), resolvedLabel: query };
   }
 
-  // Fallback: query poidh user keyword directory (supports Farcaster/poidh usernames & indexed ENS)
+  // Try Ethereum Mainnet ENS resolution (exact domain or <handle>.eth)
+  const ensCandidate = normalized.includes('.') ? normalized : `${normalized}.eth`;
   try {
-    const res = await fetch(POIDH_USER_SEARCH(query));
-    if (res.ok) {
-      const payload = await res.json();
-      const data = payload?.[0]?.result?.data?.json;
-      const items = Array.isArray(data) ? data : Array.isArray(data?.items) ? data.items : [];
-      const exact = items.find((u) => {
-        const vals = [u.ens, u.degen_name, u.farcaster_tag, u.name, u.farcasterHandle, u.twitterHandle, u.username]
-          .filter(Boolean)
-          .map((v) => String(v).toLowerCase());
-        return vals.includes(query.toLowerCase());
-      }) || items[0];
-      if (exact?.address && isValidAddress(exact.address)) {
-        return { address: exact.address.toLowerCase(), resolvedLabel: query };
-      }
+    const resolved = await resolveEnsAddress(ensCandidate);
+    if (resolved && isValidAddress(resolved)) {
+      HANDLE_DIRECTORY.set(normalized, resolved);
+      return { address: resolved, resolvedLabel: ensCandidate };
     }
   } catch {
-    // Ignore keyword search failure if ENS already tried
+    // Continue to helpful error
   }
 
   throw new Error(`Could not resolve "${query}" to an Ethereum address. Try a full 0x address or .eth ENS name.`);
+}
+
+async function hydrateClaimBounties(accountData) {
+  const missing = collectMissingClaimBountyRefs(accountData).filter((r) => !bountyDetailsCache.has(r.key));
+  const targets = missing.slice(0, 60);
+  const batchSize = 8;
+  for (let i = 0; i < targets.length; i += batchSize) {
+    const chunk = targets.slice(i, i + batchSize);
+    await Promise.all(
+      chunk.map(async (ref) => {
+        try {
+          const r = await fetch(ref.dataUrl);
+          if (r.ok) {
+            const detail = await r.json();
+            bountyDetailsCache.set(ref.key, detail);
+          }
+        } catch {
+          // Best-effort bounty pot enrichment
+        }
+      }),
+    );
+  }
 }
 
 async function fetchAccountPayload(address, resolvedLabel = null) {
@@ -130,21 +157,23 @@ async function fetchAccountPayload(address, resolvedLabel = null) {
   if (resolvedLabel && !data?.profile?.name) {
     data.profile = Object.assign({}, data.profile, { name: resolvedLabel });
   }
-  // Best-effort reverse ENS enrichment if poidh profile had no display name
-  if (!data?.profile?.name && !data?.profile?.farcasterHandle && !data?.profile?.twitterHandle) {
-    try {
-      const r = await fetch(POIDH_REVERSE_NAME(address));
-      if (r.ok) {
-        const j = await r.json();
-        const ensName = j?.[0]?.result?.data?.json;
-        if (ensName) {
-          data.profile = Object.assign({}, data.profile, { name: ensName });
+  indexUserProfiles(data);
+
+  await Promise.all([
+    hydrateClaimBounties(data),
+    (async () => {
+      if (!data?.profile?.name && !data?.profile?.farcasterHandle && !data?.profile?.twitterHandle) {
+        try {
+          const ensName = await resolveEnsName(address);
+          if (ensName) {
+            data.profile = Object.assign({}, data.profile, { name: ensName });
+          }
+        } catch {
+          // Optional reverse ENS enrichment
         }
       }
-    } catch {
-      // Optional enrichment
-    }
-  }
+    })(),
+  ]);
   return data;
 }
 
@@ -154,12 +183,12 @@ function buildSlides(w) {
     return [
       {
         eyebrow: 'CHAPTER 01 · IDENTITY',
-        title: `${w.displayName}`,
-        subtitle: `${w.address}`,
+        title: '2026: A Blank Canvas on poidh',
+        subtitle: `${w.displayName} · ${w.address}`,
         hero: '0',
         heroLabel: '2026 Onchain Records',
         body: `This wallet has zero recorded bounties, claims, or comments on poidh across Base, Arbitrum, and Ethereum Mainnet in UTC 2026 so far.`,
-        chips: ['2026 Day Zero', 'Base · Arbitrum · Mainnet', 'v2 & v3 Checked'],
+        chips: [w.archetype.title, '2026 Day Zero', 'Base · Arbitrum · Mainnet', 'v2 & v3 Checked'],
         extraHtml: `
           <div class="empty-cta-box">
             <p>Want to leave your first mark in 2026? Browse live open bounties and submit your first proof on poidh.</p>
@@ -516,7 +545,7 @@ function renderComparePanel(container) {
       try {
         const { address, resolvedLabel } = await resolveInputToAddress(val);
         const payload = await fetchAccountPayload(address, resolvedLabel);
-        state.compareWrapped = buildWrapped2026(payload);
+        state.compareWrapped = buildWrapped2026(payload, { bountyDetailsMap: bountyDetailsCache });
         renderReceipts();
       } catch (err) {
         errEl.textContent = err.message;
@@ -550,7 +579,7 @@ async function loadWallet(rawInput, syncUrl = true) {
   try {
     const { address, resolvedLabel } = await resolveInputToAddress(rawInput);
     const payload = await fetchAccountPayload(address, resolvedLabel);
-    state.wrapped = buildWrapped2026(payload);
+    state.wrapped = buildWrapped2026(payload, { bountyDetailsMap: bountyDetailsCache });
     state.slideIndex = 0;
 
     if (syncUrl && window.history?.replaceState) {

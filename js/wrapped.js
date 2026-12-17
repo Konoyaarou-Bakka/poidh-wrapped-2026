@@ -142,6 +142,37 @@ function determineArchetype(stats) {
   };
 }
 
+export function collectMissingClaimBountyRefs(accountData) {
+  const known = new Set();
+  for (const b of accountData?.bounties || []) {
+    if (b?.chain && b?.bountyId !== undefined && b?.amount) {
+      known.add(`${b.chain}:${b.bountyId}`);
+    }
+  }
+  const refs = new Map();
+  for (const c of accountData?.claims || []) {
+    const chain = c?.chain || c?.bounty?.chain;
+    if (!ACTIVE_CHAINS.includes(chain) || !isIn2026(c?.createdAt)) continue;
+    const b = c.bounty || {};
+    if (b.amount || b.bountyId === undefined) continue;
+    const key = `${chain}:${b.bountyId}`;
+    if (known.has(key)) continue;
+    const won = Boolean(c.isAccepted) || c.claimStatus === 'won';
+    const prev = refs.get(key);
+    if (!prev || (won && !prev.won)) {
+      refs.set(key, {
+        key,
+        chain,
+        bountyId: b.bountyId,
+        dataUrl: b.dataUrl || `https://poidh.xyz/${chain}/bounty/${b.bountyId}/data`,
+        won,
+      });
+    }
+  }
+  // Prioritize won claims first so earnings are always exact
+  return Array.from(refs.values()).sort((a, b) => Number(b.won) - Number(a.won));
+}
+
 export function buildWrapped2026(accountData, options = {}) {
   const nowSec = options.nowSec ?? YEAR_2026_END;
   const address = String(accountData?.address || '').toLowerCase();
@@ -151,6 +182,13 @@ export function buildWrapped2026(accountData, options = {}) {
   const rawComments = Array.isArray(accountData?.comments) ? accountData.comments : [];
   const rawNfts = Array.isArray(accountData?.nfts) ? accountData.nfts : [];
   const relatedUsers = Array.isArray(accountData?.relatedUsers) ? accountData.relatedUsers : [];
+  const bountyDetailsMap = options.bountyDetailsMap instanceof Map ? options.bountyDetailsMap : new Map();
+
+  for (const b of rawBounties) {
+    if (b?.chain && b?.bountyId !== undefined && b?.amount && !bountyDetailsMap.has(`${b.chain}:${b.bountyId}`)) {
+      bountyDetailsMap.set(`${b.chain}:${b.bountyId}`, b);
+    }
+  }
 
   const chains = {
     base: emptyChainBucket(),
@@ -273,9 +311,11 @@ export function buildWrapped2026(accountData, options = {}) {
     versionBreakdown[ver].claims += 1;
 
     const b = c.bounty || {};
+    const detail = bountyDetailsMap.get(`${chain}:${b.bountyId}`);
     const won = Boolean(c.isAccepted) || c.claimStatus === 'won';
-    const potWei = toBigIntWei(b.amount);
-    const isEth = (b.currency || 'eth').toLowerCase() === 'eth';
+    const rawAmount = b.amount ?? detail?.amount;
+    const potWei = toBigIntWei(rawAmount);
+    const isEth = (b.currency || detail?.currency || 'eth').toLowerCase() === 'eth';
     const url = sanitizePoidhUrl(b.url, chain, b.bountyId);
 
     const record = {
@@ -292,12 +332,12 @@ export function buildWrapped2026(accountData, options = {}) {
       createdAt: ts,
       createdIso: new Date(ts * 1000).toISOString(),
       bountyId: b.bountyId,
-      bountyTitle: b.title || `Bounty #${b.bountyId ?? '?'}`,
+      bountyTitle: b.title || detail?.title || `Bounty #${b.bountyId ?? '?'}`,
       bountyUrl: url,
-      bountyCreatedAt: parseTimestampSec(b.createdAt),
+      bountyCreatedAt: parseTimestampSec(b.createdAt ?? detail?.createdAt),
       potWei,
-      potFormatted: b.amountFormatted || formatWeiToEth(potWei),
-      priceUsd: Number(b.priceUsd || 0),
+      potFormatted: b.amountFormatted || detail?.amountFormatted || formatWeiToEth(potWei),
+      priceUsd: Number(b.priceUsd || detail?.priceUsd || 0),
     };
 
     claimsSubmittedList.push(record);

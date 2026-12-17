@@ -126,6 +126,7 @@ const ETH_RPCS = [
 const ENS_REGISTRY = '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e';
 const SEL_RESOLVER = '0x0178b8bf'; // resolver(bytes32)
 const SEL_ADDR = '0x3b3b57de'; // addr(bytes32)
+const SEL_NAME = '0x691f3431'; // name(bytes32)
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 export async function ethRpcCall(to, data, rpcs = ETH_RPCS, fetchImpl = globalThis.fetch) {
@@ -161,6 +162,18 @@ function extractWordAddress(hexWord) {
   return ('0x' + hexWord.slice(-40)).toLowerCase();
 }
 
+function decodeAbiString(hexResult) {
+  if (!hexResult || !hexResult.startsWith('0x') || hexResult.length < 130) return null;
+  const off = Number(BigInt('0x' + hexResult.slice(2, 66)));
+  const start = 2 + off * 2;
+  if (hexResult.length < start + 64) return null;
+  const len = Number(BigInt('0x' + hexResult.slice(start, start + 64)));
+  if (!len) return null;
+  const body = hexResult.slice(start + 64, start + 64 + len * 2);
+  const bytes = Uint8Array.from((body.match(/../g) || []).map((x) => parseInt(x, 16)));
+  return new TextDecoder('utf-8', { fatal: false }).decode(bytes) || null;
+}
+
 export async function resolveEnsAddress(name, fetchImpl = globalThis.fetch) {
   const nodeHex = namehash(name).slice(2);
   const resolverWord = await ethRpcCall(ENS_REGISTRY, SEL_RESOLVER + nodeHex, ETH_RPCS, fetchImpl);
@@ -169,6 +182,17 @@ export async function resolveEnsAddress(name, fetchImpl = globalThis.fetch) {
   const addrWord = await ethRpcCall(resolver, SEL_ADDR + nodeHex, ETH_RPCS, fetchImpl);
   const addr = extractWordAddress(addrWord);
   return addr === ZERO_ADDRESS ? null : addr;
+}
+
+export async function resolveEnsName(address, fetchImpl = globalThis.fetch) {
+  if (!isValidAddress(address)) return null;
+  const reverseDomain = `${address.toLowerCase().replace(/^0x/, '')}.addr.reverse`;
+  const nodeHex = namehash(reverseDomain).slice(2);
+  const resolverWord = await ethRpcCall(ENS_REGISTRY, SEL_RESOLVER + nodeHex, ETH_RPCS, fetchImpl);
+  const resolver = extractWordAddress(resolverWord);
+  if (resolver === ZERO_ADDRESS) return null;
+  const nameHex = await ethRpcCall(resolver, SEL_NAME + nodeHex, ETH_RPCS, fetchImpl);
+  return decodeAbiString(nameHex);
 }
 
 export function isValidAddress(value) {

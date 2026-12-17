@@ -6,9 +6,11 @@ import {
   namehash,
   isValidAddress,
   resolveEnsAddress,
+  resolveEnsName,
 } from '../js/keccak.js';
 import {
   buildWrapped2026,
+  collectMissingClaimBountyRefs,
   formatWeiToEth,
   isIn2026,
   parseTimestampSec,
@@ -217,4 +219,80 @@ test('buildWrapped2026 handles zero-activity wallets gracefully', () => {
   assert.equal(w.stats.isEmpty2026, true);
   assert.equal(w.archetype.title, 'Fresh Canvas Explorer');
   assert.equal(formatWeiToEth(0n), '0');
+});
+
+test('collectMissingClaimBountyRefs and bountyDetailsMap hydrate claim pots without amount', () => {
+  const payload = {
+    address: '0x10fc964ef70c8467cd8c53e9ed9347422adf96a8',
+    bounties: [],
+    claims: [
+      {
+        claimId: 430,
+        chain: 'mainnet',
+        createdAt: '1797205007',
+        isAccepted: true,
+        claimStatus: 'won',
+        title: 'claiming Christmas cheer',
+        bounty: {
+          bountyId: 54,
+          chain: 'mainnet',
+          currency: 'eth',
+          protocolVersion: 'v3',
+          title: 'funding christmas cheer',
+          dataUrl: 'https://poidh.xyz/mainnet/bounty/54/data',
+        },
+      },
+      {
+        claimId: 5317,
+        chain: 'base',
+        createdAt: '1768930507',
+        isAccepted: false,
+        claimStatus: 'not_selected',
+        title: 'other claim',
+        bounty: {
+          bountyId: 986,
+          chain: 'base',
+          currency: 'eth',
+          protocolVersion: 'v2',
+          dataUrl: 'https://poidh.xyz/base/bounty/986/data',
+        },
+      },
+    ],
+    comments: [],
+    nfts: [],
+    relatedUsers: [],
+  };
+
+  const refs = collectMissingClaimBountyRefs(payload);
+  assert.equal(refs.length, 2);
+  assert.equal(refs[0].won, true);
+  assert.equal(refs[0].key, 'mainnet:54');
+
+  const detailsMap = new Map([
+    ['mainnet:54', { amount: '12340000000000000' }],
+    ['base:986', { amount: '5000000000000000' }],
+  ]);
+  const w = buildWrapped2026(payload, { bountyDetailsMap: detailsMap });
+  assert.equal(w.stats.ethEarnedFormatted, '0.01234');
+  assert.equal(w.records.claimsWon[0].potFormatted, '0.01234');
+});
+
+test('resolveEnsName decodes reverse ENS name string via mock RPC', async () => {
+  const strHex = Buffer.from('vitalik.eth', 'utf8').toString('hex').padEnd(64, '0');
+  const encodedName =
+    '0x' +
+    '0000000000000000000000000000000000000000000000000000000000000020' +
+    '000000000000000000000000000000000000000000000000000000000000000b' +
+    strHex;
+
+  const mockFetch = async (_url, opts) => {
+    const { to } = JSON.parse(opts.body).params[0];
+    if (to === '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e') {
+      return { ok: true, async json() { return { result: '0x000000000000000000000000a2c122be93b0074270ebee7f6b7292c7deb45047' }; } };
+    }
+    return { ok: true, async json() { return { result: encodedName }; } };
+  };
+
+  const name = await resolveEnsName('0xd8da6bf26964af9d7eed9e03e53415d37aa96045', mockFetch);
+  assert.equal(name, 'vitalik.eth');
 });
