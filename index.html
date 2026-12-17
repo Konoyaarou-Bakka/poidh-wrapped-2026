@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>poidh Wrapped 2026 — Your Onchain Year in Review</title>
+  <meta name="description" content="Free, read-only 2026 poidh Wrapped across Ethereum Mainnet, Arbitrum, and Base (v2 & v3). Built for poidh Bounty #1592." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://konoyaarou-bakka.github.io/poidh-wrapped-2026/" />
+  <meta property="og:title" content="poidh Wrapped 2026 — Bounty #1592" />
+  <meta property="og:description" content="Enter any wallet address or ENS to generate your 2026 poidh year-in-review story, PNG share cards, and full bounty/claim receipts." />
+  <meta property="og:image" content="https://konoyaarou-bakka.github.io/poidh-wrapped-2026/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="poidh Wrapped 2026 — Bounty #1592" />
+  <meta name="twitter:description" content="Read-only 2026 poidh Wrapped across Ethereum Mainnet, Arbitrum & Base. Zero wallet connect." />
+  <meta name="twitter:image" content="https://konoyaarou-bakka.github.io/poidh-wrapped-2026/og-image.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <span>poidh Wrapped</span>
+        <span class="brand-badge">2026 · BOUNTY #1592</span>
+      </div>
+      <div class="topbar-actions">
+        <span class="readonly-pill">Read-Only · No Wallet Connect · Zero Signing</span>
+        <button id="sound-toggle" class="btn-ghost" type="button">Sound: Off</button>
+        <button id="open-methodology" class="btn-ghost" type="button">How Data Is Counted</button>
+        <a class="btn-ghost" href="https://poidh.xyz/base/bounty/1592" target="_blank" rel="noopener">Bounty #1592 ↗</a>
+      </div>
+    </header>
+
+    <section class="hero-card">
+      <h1>Your 2026 Year on poidh</h1>
+      <p class="hero-sub">
+        Enter any Ethereum address, ENS name, or poidh handle to inspect 2026 bounties created, funded, claims submitted, wins, and ETH flow across Ethereum Mainnet, Arbitrum, and Base (including both v2 and v3 contracts).
+      </p>
+      <form id="lookup-form" class="lookup-form">
+        <input id="wallet-input" type="text" placeholder="0x... address, ENS (e.g. degencummunist.eth), or poidh handle" autocomplete="off" spellcheck="false" />
+        <button class="btn-primary" type="submit">Generate 2026 Wrapped</button>
+      </form>
+      <div class="preset-row">
+        <span>Try live wallets:</span>
+        <button class="btn-ghost" data-preset="0x10fc964ef70c8467cd8c53e9ed9347422adf96a8" type="button">kenny</button>
+        <button class="btn-ghost" data-preset="0x4123282cf01ff00d31ce2834863dd266a2fe6806" type="button">geesmike</button>
+        <button class="btn-ghost" data-preset="0x7234c36a71ec237c2ae7698e8916e0735001e9af" type="button">zaal</button>
+        <button class="btn-ghost" data-preset="degencummunist.eth" type="button">degencummunist.eth</button>
+        <button class="btn-ghost" data-preset="0x0000000000000000000000000000000000000001" type="button">Empty Wallet Demo</button>
+      </div>
+      <div id="lookup-status" class="status-line"></div>
+      <div id="lookup-error" class="error-inline"></div>
+    </section>
+
+    <main id="results-shell" class="hidden">
+      <section class="panel" aria-label="Wrapped Story">
+        <div id="story-progress" class="story-progress"></div>
+        <div id="story-stage" class="story-stage"></div>
+        <div class="story-nav">
+          <button id="prev-slide" class="btn-secondary" type="button">← Previous</button>
+          <span id="slide-counter" class="muted">1 / 7</span>
+          <button id="next-slide" class="btn-primary" type="button">Next →</button>
+        </div>
+      </section>
+
+      <section id="share-studio" class="panel">
+        <div class="section-head">
+          <h3>Shareable Card Studio</h3>
+          <div class="btn-group">
+            <button class="btn-secondary active" data-format="x" type="button">X Card (1200×675)</button>
+            <button class="btn-secondary" data-format="farcaster" type="button">Farcaster Card (1200×900)</button>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="share-canvas"></canvas>
+        </div>
+        <div class="cta-row">
+          <button id="download-card" class="btn-primary" type="button">Download PNG</button>
+          <button id="copy-card" class="btn-secondary" type="button">Copy PNG</button>
+          <a id="share-x-btn" class="btn-secondary" target="_blank" rel="noopener">Share on X ↗</a>
+          <a id="share-fc-btn" class="btn-secondary" target="_blank" rel="noopener">Share on Farcaster ↗</a>
+          <span id="share-copy-status" class="muted"></span>
+        </div>
+      </section>
+
+      <section id="receipts-section" class="panel">
+        <div class="section-head">
+          <h3>2026 Receipts & Comparison</h3>
+        </div>
+        <div class="tab-row">
+          <button class="btn-secondary active" data-tab="bounties" type="button">Bounties Created & Funded</button>
+          <button class="btn-secondary" data-tab="claims" type="button">Claims Submitted & Won</button>
+          <button class="btn-secondary" data-tab="comments" type="button">2026 Comments</button>
+          <button class="btn-secondary" data-tab="compare" type="button">Compare Wallets</button>
+        </div>
+        <div id="receipts-content"></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div>Built for <a href="https://poidh.xyz/base/bounty/1592" target="_blank" rel="noopener">poidh Bounty #1592 (poidh Wrapped 2026)</a> · <a href="https://github.com/Konoyaarou-Bakka/poidh-wrapped-2026" target="_blank" rel="noopener">GitHub (MIT) ↗</a></div>
+      <div>Data via <a href="https://poidh.xyz" target="_blank" rel="noopener">poidh.xyz</a> · Read-only, zero wallet permissions</div>
+    </footer>
+  </div>
+
+  <dialog id="methodology-modal">
+    <h3>How 2026 Data Is Counted</h3>
+    <ul>
+      <li><strong>Time Window:</strong> Strictly UTC calendar year <code>2026</code> (<code>2026-01-01T00:00:00Z</code> through <code>2026-12-31T23:59:59Z</code>, Unix <code>1767225600..1798761599</code>).</li>
+      <li><strong>Chains Covered:</strong> Ethereum Mainnet (<code>1</code>), Arbitrum (<code>42161</code>), and Base (<code>8453</code>). Retired Degen Chain records are excluded from 2026 ETH totals.</li>
+      <li><strong>Contract Eras Included (v2 + v3):</strong> Includes <strong>both</strong> poidh <code>v3</code> contracts and 2026 activity on older <code>v2</code> contracts (such as late-2025 v2 bounties claimed/won in 2026), aggregated in wei using <code>BigInt</code> precision.</li>
+      <li><strong>Contributions vs. Earnings:</strong> ETH Contributed sums <code>relationship.contributionAmount</code> on bounties created or funded in 2026 (with active/completed vs. canceled shown separately). ETH Earned displays the winning bounty pot plus the post-2.5% v3 protocol fee net estimate.</li>
+      <li><strong>ENS & Read-Only Guarantees:</strong> ENS <code>.eth</code> names resolve trustlessly via Ethereum Mainnet <code>eth_call</code>. The app never requests wallet connection, signatures, or approvals.</li>
+    </ul>
+    <button id="close-methodology" class="btn-primary" type="button">Got it</button>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
